@@ -4,12 +4,13 @@
 #%%
 import pandas as pd
 import numpy as np
-from os import path
 import pickle as pkl
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 import mcpl
-from brightify import fast_computation as fc
+from brightify_mcpl import fast_computation as fc
+import gc
+import time
 
 #%% Define particle types with their corresponding PDG codes
 PARTICLE = {
@@ -33,7 +34,7 @@ vel_m = ['Vxm', 'Vym', 'Vzm']  # Mean velocity components
 #%%
 class BrightifyModel:
     def __init__(self, inputFile=None, outputFile=None, primary_protons=None,
-                 pCurrent=None, pos_size=None, dir_size=None):
+                 pCurrent=None, pos_size=None, dir_size=None, input_cap=None):
         """
         Initializes the BrightifyModel class.
         
@@ -52,6 +53,8 @@ class BrightifyModel:
             Spatial size (area) of the position window.
         dir_size: float
             Size of the direction window in steradians.
+        input_cap: int
+            Amount of particles the input data shall be limited to (before any filtering).
 
         Returns
         -------
@@ -65,6 +68,7 @@ class BrightifyModel:
         self.pCurrent = float(pCurrent) if pCurrent is not None else None
         self.pos_size = float(pos_size) if pos_size is not None else None
         self.dir_size = float(dir_size) if dir_size is not None else None
+        self.input_cap = int(input_cap) if input_cap is not None else None
 
         # --- 2. Check correctness (unless None) and calculate additional attributes ---
         if self.inputFile is None and self.outputFile is None: # Ensure that either inputFile or outputFile exists
@@ -77,10 +81,12 @@ class BrightifyModel:
             raise ValueError("pos_size incorrect")
         if self.dir_size is not None and self.dir_size <= 0:
             raise ValueError("dir_size incorrect")
+        if self.input_cap is not None and self.input_cap <= 0:
+            raise ValueError("input_cap incorrect")
         
         # If an input file is provided, load the particle data from the file
         if self.inputFile is not None:
-            self.data = self.read_mcpl_data(self.inputFile)
+            self.data = self.read_mcpl_data(self.inputFile, input_cap=self.input_cap)
         
         # If an output file is provided, load previously saved attributes unless already initialized with a different value (except None)
         if self.outputFile is not None:
@@ -130,11 +136,12 @@ class BrightifyModel:
                 raise ValueError("The model is missing a critical attribute: "+attr)
 
     @staticmethod
-    def read_mcpl_data(inputFile):
+    def read_mcpl_data(inputFile, input_cap=None):
         # Read the MCPL file (format used for Brightify input files)
-        myfile=mcpl.MCPLFile(inputFile,blocklength=1e13)
+        myfile=mcpl.MCPLFile(inputFile, blocklength=1_000_000)
         # Loop through each particle block in the MCPL file and store data
         # in a pandas DataFrame
+        total_amount = 0
         datas = []
         for p in myfile.particle_blocks:
             datas.append(pd.DataFrame({
@@ -148,7 +155,11 @@ class BrightifyModel:
                 'e': p.ekin,  # Kinetic energy
                 'Wt': p.weight  # Weight of the particle
             }))
-            data = pd.concat(datas, ignore_index=True)
+            total_amount += len(datas[-1])
+            if input_cap is not None:
+                if total_amount >= input_cap:
+                    break
+        data = pd.concat(datas, ignore_index=True).iloc[:input_cap]
         return data
 
     # @staticmethod
@@ -506,7 +517,7 @@ class BrightifyModel:
 class Spherical(BrightifyModel):
     def __init__(self, inputFile=None, outputFile=None, primary_protons=None, 
                  pCurrent=None, pos_size=None, dir_size=None, radius=None,
-                 spiral_points=None):
+                 spiral_points=None, input_cap=None):
         """
         Initialize the Spherical model, which is a subclass of BrightifyModel.
         
@@ -528,6 +539,8 @@ class Spherical(BrightifyModel):
             radius of the spherical shell of the dump source defined by user.
         spiral_points : int
             number of points for spiral scan.
+        input_cap : int
+            Particle amount limitation.
 
         Returns
         -------
@@ -551,7 +564,8 @@ class Spherical(BrightifyModel):
         super().__init__(inputFile=inputFile, outputFile=outputFile,
                          primary_protons=primary_protons, pCurrent=pCurrent, 
                          pos_size=pos_size,
-                         dir_size=dir_size)
+                         dir_size=dir_size,
+                         input_cap=input_cap)
         
         # --- 3. Final check that we now have all that we need (no need to check parent attributes) ---
         for attr in ["radius", "spiral_points", "spiral"]:
@@ -654,6 +668,7 @@ class Spherical(BrightifyModel):
         """
         # Specify the keys of the attributes to save
         keys = ('inputFile', 'primary_protons', 'pCurrent', 'pos_size', 'dir_size',
+                'input_cap',
                 'particle', 'energy', 'radius', 'spiral_points', 'spiral',
                 'pos_window', 'dir_window', 'total_neutrons', 'total_weights',
                 'window_weights', 'total_mean', 'relative_error', 'mean_directions',
@@ -689,7 +704,7 @@ class Spherical(BrightifyModel):
     
 class Flat(BrightifyModel):
     def __init__(self, inputFile=None, outputFile=None, primary_protons=None, 
-                 pCurrent=None, pos_size_x=None, pos_size_y=None, dir_size=None):
+                 pCurrent=None, pos_size_x=None, pos_size_y=None, dir_size=None, input_cap=None):
         """
         Initialize the Flat model, subclass of BrightifyModel.
         
@@ -710,6 +725,8 @@ class Flat(BrightifyModel):
             Vertical size of the position window.
         dir_size: float
             Size of the direction window in steradians.
+        input_cap: int
+            Particle amount limitation.
 
         Returns
         -------
@@ -730,7 +747,8 @@ class Flat(BrightifyModel):
         super().__init__(inputFile=inputFile, outputFile=outputFile,
                          primary_protons=primary_protons, pCurrent=pCurrent, 
                          pos_size=pos_size,
-                         dir_size=dir_size)
+                         dir_size=dir_size,
+                         input_cap=input_cap)
 
         # --- 3. Final check that we now have all that we need (no need to check parent attributes) ---
         for attr in ["pos_size_x", "pos_size_y", "pos_size"]:
@@ -831,6 +849,7 @@ class Flat(BrightifyModel):
         """
         common_keys = (
             'inputFile', 'primary_protons', 'pCurrent', 'pos_size', 'dir_size',
+            'input_cap',
             'particle', 'energy', 'dir_window', 'x_min', 'x_max', 'y_min',
             'y_max', 'x_range', 'y_range',
             'x_mesh', 'y_mesh', 'z_mesh', 'total_neutrons', 'total_weights',
@@ -1138,3 +1157,180 @@ class Flat(BrightifyModel):
         self.relative_error = self.r_err
                         
         return self.brightness, self.relative_error     
+
+
+class LowMemFlat(Flat):
+    @staticmethod
+    def _sum_and_mean_wt_sq(series, chunk_size=2_000_000):
+        total = 0.0
+        count = 0
+        arr = np.ascontiguousarray(series.to_numpy(dtype=np.float64, copy=False))
+        n = arr.shape[0]
+        for start in range(0, n, chunk_size):
+            chunk = arr[start:start + chunk_size]
+            sq = chunk * chunk
+            total += float(fc.sum_f(sq))
+            count += chunk.shape[0]
+        mean = total / count if count else np.nan
+        return total, mean
+
+    def calculate(self, method="adaptive", bins_cart=35, threshold_frac=0.98,
+                  keep_hist=False, chunk_size=2_000_000, log_every=500):
+        if method == "adaptive":
+            return self.calculate_adaptive_low_mem(
+                bins_cart=bins_cart,
+                threshold_frac=threshold_frac,
+                keep_hist=keep_hist,
+                chunk_size=chunk_size,
+                log_every=log_every,
+            )
+        return super().calculate(
+            method=method,
+            bins_cart=bins_cart,
+            threshold_frac=threshold_frac,
+        )
+
+    def calculate_adaptive_low_mem(self, bins_cart=35, threshold_frac=0.98,
+                                   keep_hist=False, chunk_size=2_000_000,
+                                   log_every=500):
+        t0 = time.perf_counter()
+        data_filt = self.data_filter
+        self.dir_window = 1 - self.dir_size / (2 * np.pi)
+        self.prepare_vectors()
+        self.calculation_method = "adaptive"
+
+        # Match the variance normalization population to data_filt
+        wt_series = data_filt["Wt"]
+        Wt_sq_sum, Am = self._sum_and_mean_wt_sq(wt_series, chunk_size=chunk_size)
+
+        # Pre-extract columns once so the per-vector loop avoids pandas indexing
+        x_arr = np.ascontiguousarray(data_filt["x"].to_numpy(dtype=np.float64, copy=False))
+        y_arr = np.ascontiguousarray(data_filt["y"].to_numpy(dtype=np.float64, copy=False))
+        wt_arr = np.ascontiguousarray(wt_series.to_numpy(dtype=np.float64, copy=False))
+        vel_arr = np.ascontiguousarray(data_filt[vel].to_numpy(dtype=np.float64, copy=False))
+
+        shape1D = self.vectors.shape[0]
+        shape2D = self.vectors.shape
+
+        self.total_neutrons = np.full(shape1D, np.nan, dtype=np.float64)
+        self.total_weights = np.full(shape1D, np.nan, dtype=np.float64)
+        self.window_weights = np.full(shape1D, np.nan, dtype=np.float64)
+        self.total_mean = np.full(shape1D, np.nan, dtype=np.float64)
+        self.relative_error = np.full(shape1D, np.nan, dtype=np.float64)
+        self.sigma = np.full(shape1D, np.nan, dtype=np.float64)
+        self.mean_directions = np.full(shape2D, np.nan, dtype=np.float64)
+        self.mean_directions_spher = np.full(shape2D, np.nan, dtype=np.float64)
+        self.mean_directions_window = np.full(shape2D, np.nan, dtype=np.float64)
+        self.adaptive_dir = np.full(shape2D, np.nan, dtype=np.float64)
+        self.adaptive_dir_spher = np.full(shape2D, np.nan, dtype=np.float64)
+
+        self.hist = [None] * shape1D if keep_hist else None
+        self.hist_edges = [None] * shape1D if keep_hist else None
+
+        edges_1d = np.linspace(-1.0, 1.0, bins_cart + 1)
+        centers_1d = 0.5 * (edges_1d[:-1] + edges_1d[1:])
+        gx, gy, gz = np.meshgrid(centers_1d, centers_1d, centers_1d, indexing="ij")
+        voxel_centers = np.column_stack((gx.ravel(), gy.ravel(), gz.ravel()))
+        voxel_norms = np.linalg.norm(voxel_centers, axis=1, keepdims=True)
+        voxel_dirs = np.divide(
+            voxel_centers,
+            voxel_norms,
+            out=np.zeros_like(voxel_centers),
+            where=voxel_norms > 0,
+        )
+
+        half_x = 0.5 * self.pos_size_x
+        half_y = 0.5 * self.pos_size_y
+        nan_vec = np.array([np.nan, np.nan, np.nan], dtype=np.float64)
+
+        print(
+            f"[LowMemFlat] Starting adaptive calc: {shape1D} vectors, "
+            f"{x_arr.shape[0]} filtered particles",
+            flush=True,
+        )
+
+        for i, vec in enumerate(self.vectors):
+            if log_every and i > 0 and i % log_every == 0:
+                elapsed = time.perf_counter() - t0
+                rate = i / elapsed if elapsed > 0 else 0.0
+                print(
+                    f"[LowMemFlat] {i}/{shape1D} ({elapsed:.1f}s, {rate:.1f} vec/s)",
+                    flush=True,
+                )
+
+            mask = (
+                (x_arr >= vec[0] - half_x) & (x_arr < vec[0] + half_x) &
+                (y_arr >= vec[1] - half_y) & (y_arr < vec[1] + half_y)
+            )
+            n_slice = int(np.count_nonzero(mask))
+            if n_slice == 0:
+                continue
+
+            slice_vel = vel_arr[mask]
+            slice_wt = wt_arr[mask]
+
+            self.total_neutrons[i] = n_slice
+            self.total_weights[i] = float(fc.sum_f(slice_wt))
+            self.total_mean[i] = float(np.mean(slice_wt))
+
+            mean_dir = np.asarray(fc.direction_f(fc.mean_f(slice_vel, slice_wt)), dtype=np.float64)
+            self.mean_directions[i] = mean_dir
+            self.mean_directions_spher[i] = fc.cart2spher(*mean_dir)
+
+            hist, edges = np.histogramdd(
+                slice_vel,
+                bins=[bins_cart] * 3,
+                range=[[-1, 1], [-1, 1], [-1, 1]],
+                weights=slice_wt,
+            )
+            if keep_hist:
+                self.hist[i] = hist.astype(np.float32, copy=False)
+                self.hist_edges[i] = edges
+
+            hist_max = hist.max()
+            maxima_mask = (hist >= threshold_frac * hist_max).ravel()
+            if np.any(maxima_mask):
+                adapt_vec = np.mean(voxel_dirs[maxima_mask], axis=0)
+                norm = np.linalg.norm(adapt_vec)
+                adapt_vec = adapt_vec / norm if norm > 0 else nan_vec
+            else:
+                adapt_vec = nan_vec
+
+            self.adaptive_dir[i] = adapt_vec
+            self.adaptive_dir_spher[i] = fc.cart2spher(*adapt_vec)
+
+            cos_vals = np.asarray(fc.cos_f(slice_vel, adapt_vec))
+            filt_mask = np.asarray(cos_vals >= self.dir_window, dtype=bool)
+            wt_filt = slice_wt[filt_mask]
+            win_w = float(fc.sum_f(wt_filt)) if wt_filt.size else 0.0
+            self.window_weights[i] = win_w
+
+            if win_w <= 1.0 or Wt_sq_sum <= 0.0 or not np.isfinite(Wt_sq_sum):
+                self.sigma[i] = 0.0
+            else:
+                wt_sq_slice = float(fc.sum_f(wt_filt * wt_filt))
+                self.sigma[i] = np.sqrt(
+                    np.abs(wt_sq_slice / Wt_sq_sum - Am * win_w) / (win_w - 1.0)
+                )
+
+            if win_w > 0.0 and np.isfinite(self.sigma[i]):
+                self.relative_error[i] = self.sigma[i] / np.sqrt(win_w)
+
+            self.mean_directions_window[i] = mean_dir * win_w
+
+        del x_arr, y_arr, wt_arr, vel_arr, data_filt
+        gc.collect()
+        print(
+            f"[LowMemFlat] Finished {shape1D} vectors in {time.perf_counter() - t0:.1f}s",
+            flush=True,
+        )
+
+    def save(self, outputFile=None, method="adaptive"):
+        if getattr(self, "hist", None) is None:
+            self.__dict__.pop("hist", None)
+        if getattr(self, "hist_edges", None) is None:
+            self.__dict__.pop("hist_edges", None)
+        return super().save(outputFile=outputFile, method=method)
+
+
+    

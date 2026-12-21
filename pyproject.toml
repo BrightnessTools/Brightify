@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brightify-mcpl"
+dynamic = ["version"]
+description = "A python package for brightness calculation based on MCPL files"
+readme = { file = "README.md", content-type = "text/markdown" }
+requires-python = ">=3.8"
+license = { file = "LICENSE" }
+authors = [
+  { name = "Mina Akhyani", email = "m.akhyani@fz-juelich.de" }
+]
+dependencies = [
+  "numpy>=1.22",
+  "pandas>=1.4",
+  "matplotlib>=3.4",
+  "tqdm>=4.66.1",
+  "mcpl",
+  "zenodo-get",
+]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+]
+
+[project.urls]
+Homepage = "https://github.com/BrightnessTools/Brightify"
+Repository = "https://github.com/BrightnessTools/Brightify"
+
+[tool.setuptools.dynamic]
+version = { attr = "brightify.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["brightify*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
