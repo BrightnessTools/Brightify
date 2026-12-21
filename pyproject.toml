@@ -30,11 +30,11 @@ Homepage = "https://github.com/BrightnessTools/Brightify"
 Repository = "https://github.com/BrightnessTools/Brightify"
 
 [tool.setuptools.dynamic]
-version = { attr = "brightify.__version__" }
+version = { attr = "brightify_mcpl.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["brightify*"]
+include = ["brightify_mcpl*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

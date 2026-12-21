@@ -1,7 +1,7 @@
 ### this file knows what "flat_model" (defined in conftest.py) is, once we import pytest
 
 import pytest
-from brightify.main import Flat, BrightifyModel
+from brightify_mcpl.main import Flat, BrightifyModel
 import pandas as pd
 
 def test_model_creation(flat_model):

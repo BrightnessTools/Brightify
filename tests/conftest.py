@@ -1,7 +1,7 @@
 ### This file holds "pytest fixtures" for any other test file
 
 import pytest
-from brightify.main import Flat
+from brightify_mcpl.main import Flat
 
 @pytest.fixture
 def flat_model():

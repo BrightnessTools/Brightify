@@ -7,7 +7,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from brightify.main import Flat
+from brightify_mcpl.main import Flat
 
 
 class FlatPlottingTest(unittest.TestCase):

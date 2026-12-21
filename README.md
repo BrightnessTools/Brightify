@@ -59,9 +59,15 @@ Clone the repository and install Brightify:
     git clone https://github.com/BrightnessTools/Brightify.git
     cd Brightify
     pip install .
+    
 Or manually install dependencies:
 
     pip install -r requirements.txt
+
+Once the package is on the PyPI, you can install it simply via:
+
+    pip install brightify-mcpl
+
 
 ##  Dependencies
 
@@ -76,6 +82,8 @@ Brightify relies on the following Python packages:
 -   `tqdm`
     
 -   [`mcpl`](https://github.com/mctools/mcpl)
+
+-   `zenodo-get` (for the example notebook)
     
 
 These are listed in `requirements.txt` for easy setup.
@@ -85,7 +93,7 @@ These are listed in `requirements.txt` for easy setup.
 First step is to import Brightify in your python environment:
 
 ```python
-import brightify 
+import brightify_mcpl
 ```
 
 An example of usage is detailed in
