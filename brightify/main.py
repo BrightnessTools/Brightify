@@ -134,8 +134,7 @@ class BrightifyModel:
         # try to read previously used inputFile and input_cap, and to load the data:
         pkl_inputFile = dataDict.pop("inputFile", None)  # this removes the key (if it exists). In the below code, that is benefitial.
         pkl_input_cap = dataDict.pop("input_cap", None)
-        pkl_data = dataDict.pop("data", None)
-        loaded_data_from_pkl = False
+        pkl_data = dataDict.pop("data", None) # This should always be None because we don't save data to the pickle in the save() methods.
         if not skip_data:
             loaded_pkl_input = False
             if self.inputFile is None and pkl_inputFile is not None:
@@ -143,10 +142,6 @@ class BrightifyModel:
                 loaded_pkl_input = True
             if loaded_pkl_input and self.input_cap is None and pkl_input_cap is not None:
                 self.input_cap = pkl_input_cap
-            if pkl_data is not None:
-                    self.data = pkl_data
-                    loaded_data_from_pkl = True
-                    self.reset_filter()
             elif self.inputFile is not None:
                 self.reset_data(new_inputFile=self.inputFile, new_input_cap=self.input_cap)
         elif pkl_inputFile is not None and pkl_inputFile != self.inputFile:
@@ -171,10 +166,10 @@ class BrightifyModel:
         
         # handle the rotation restoring:
         if self.rotation is not None:
-            if self.data is not None and not loaded_data_from_pkl:
+            if self.data is not None:
                 print("The rotation will be re-applied to the data now.")
                 self._rotation_chunked(np.asarray(self.rotation, dtype=float).T)
-            elif self.data is None:
+            else:
                 print("No data exists that the rotation can be re-applied to. The rotation will be discarded now. "
                     "Once a data exists again, you need to reapply the following rotation matrix yourself: " + str(self.rotation))
                 self.rotation = None
