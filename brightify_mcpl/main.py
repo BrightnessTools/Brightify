@@ -9,7 +9,7 @@ import pickle as pkl
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 import mcpl
-from brightify import fast_computation as fc
+from brightify_mcpl import fast_computation as fc
 
 #%% Define particle types with their corresponding PDG codes
 PARTICLE = {

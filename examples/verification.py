@@ -37,7 +37,7 @@ print(f"  dir_size: {dir_size}")
 print(f"  min_energy: {min_energy}")
 print(f"  max_energy: {max_energy}")
 
-from brightify import Flat
+from brightify_mcpl import Flat
 import matplotlib.pyplot as plt
 
 flatModel = Flat(
