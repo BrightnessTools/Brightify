@@ -10,8 +10,6 @@ import matplotlib.pyplot as plt
 import mcpl
 from brightify import fast_computation as fc
 import os
-import gc
-import time
 
 #%% Define particle types with their corresponding PDG codes
 PARTICLE = {
@@ -168,7 +166,7 @@ class BrightifyModel:
         if self.rotation is not None:
             if self.data is not None:
                 print("The rotation will be re-applied to the data now.")
-                self._rotation_chunked(np.asarray(self.rotation, dtype=float).T)
+                self._rotation_chunked(self.rotation.T)
             else:
                 print("No data exists that the rotation can be re-applied to. The rotation will be discarded now. "
                     "Once a data exists again, you need to reapply the following rotation matrix yourself: " + str(self.rotation))
@@ -425,6 +423,10 @@ class BrightifyModel:
         Method to reset the filter to include all data.
         Resets the filter so that no data is excluded by default.
         """
+        self.particle = None
+        self.energy = None
+        self.xf = None
+        self.yf = None
         if self.data is None:
             print("Didn't find data; filter reset to None.")
             self.filter = None
@@ -747,7 +749,7 @@ class Spherical(BrightifyModel):
         fig.colorbar(sc, ax=ax)
         if self.rotation is not None:
             print("Attention: This plot is displaying data in new coordinates compared to the input data. \
-                    The input data was transformed by applying the following rotation matrix R in the sense `R * (x,y,z)^T` (column vectors):\n"
+                    The input data was transformed by applying the following rotation matrix R in the sense `R * (x,y,z)^T` (R applied to column vectors):\n"
                     +str(self.rotation))
         return fig, ax
 
