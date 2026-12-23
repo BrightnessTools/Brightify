@@ -188,7 +188,7 @@ class BrightifyModel:
         if new_inputFile is None:
             new_inputFile = self.inputFile
         try:
-            new_data = self._read_mcpl_data(inputFile=new_inputFile, input_cap=new_input_cap)
+            new_data = self.read_mcpl_data(inputFile=new_inputFile, input_cap=new_input_cap)
         except Exception as exc:
             print(f"Loading of the data has failed: {exc}")
         else:
@@ -202,7 +202,7 @@ class BrightifyModel:
             self.reset_filter()
                   
     @staticmethod
-    def _read_mcpl_data(inputFile, input_cap=None):
+    def read_mcpl_data(inputFile, input_cap=None):
         if inputFile is None:
             raise ValueError("inputFile musn't be None")
         # Read the MCPL file (format used for Brightify input files)
