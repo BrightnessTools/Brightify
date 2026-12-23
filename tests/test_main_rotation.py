@@ -53,7 +53,7 @@ def test_reset_rotation_undo(flat_model):
     flat_model.reset_rotation(undo=True)
     
     # Verify rotation attribute is deleted and coordinates are restored
-    assert not hasattr(flat_model, "rotation")
+    assert flat_model.rotation is None
     np.testing.assert_array_almost_equal(flat_model.data['x'], initial_x_coords)
 
 def test_rotation_resets_filter(flat_model):
