@@ -9,6 +9,7 @@ from tqdm import tqdm
 import matplotlib.pyplot as plt
 import mcpl
 from brightify import fast_computation as fc
+import os
 import gc
 import time
 
@@ -89,17 +90,23 @@ class BrightifyModel:
         self.rotation = None
         self.filter = None
         
-        # If an input file is provided, load the particle data from the file
-        if self.inputFile is not None:
-            self.reset_data(new_inputFile=self.inputFile, new_input_cap=self.input_cap) # this initializes filter to include all particles, if successful loading of data
-        
-        # If an output file is provided, load previously saved attributes unless already initialized with a different value (except None)
-        if self.outputFile is not None:
-            load_success = self.load(pklFile=self.outputFile)
-            if not load_success:
-                # In this case, self.outputFile is just the location where future results are supposed to be stored
-                print("Results will be saved by default at "+self.outputFile)
+        has_output = self.outputFile is not None and os.path.exists(self.outputFile)
 
+        if self.inputFile is None:
+            # Case 1: No inputFile -> load everything (including data) from existing outputFile
+            if has_output:
+                self.load(pklFile=self.outputFile, skip_data=False)
+            elif self.outputFile is not None:
+                print("Results will be saved by default at " + self.outputFile)
+        else:
+            # Case 2: inputFile provided -> load data from inputFile; if outputFile exists,
+            # load other attributes from it without overwriting data with pickle data.
+            self.reset_data(new_inputFile=self.inputFile, new_input_cap=self.input_cap)
+            if has_output:
+                self.load(pklFile=self.outputFile, skip_data=True)
+            elif self.outputFile is not None:
+                print("Results will be saved by default at " + self.outputFile)
+                
         # --- 3. Final check that we now have all that we need (should do that in the child classes too for their special attributes) ---
         for attr in ["primary_protons", "pCurrent", "pos_size", "dir_size", "data", "filter"]: # not allowed to be non-existing or None
             if getattr(self, attr, None) is None:
@@ -111,57 +118,67 @@ class BrightifyModel:
 
 
     #------------------   load data   --------------------#
-    def load(self, pklFile):
+    def load(self, pklFile, skip_data=False):
         """Load attribute values of a previously saved model (pickle file).
         Current attributes with value None are overwritten by the pickle file.
+        - skip_data: Optionally skip loading data from `inputFile` path found in the pklFile.
         """
-        try: # Try to open and read the outputFile
+        try:
             with open(pklFile, 'rb') as f:
                 dataDict = pkl.load(f)
-        except:
-            print("Could not open pklFile.")
+        except OSError as exc:
+            print(f"Could not open pklFile ({pklFile}): {exc}")
             return False
-
+        
         print("Pickle file was opened.")
         # try to read previously used inputFile and input_cap, and to load the data:
-        pkl_inputFile = dataDict.pop("inputFile", None) # this removes the key (if it exists). In the below code, that is benefitial.
+        pkl_inputFile = dataDict.pop("inputFile", None)  # this removes the key (if it exists). In the below code, that is benefitial.
         pkl_input_cap = dataDict.pop("input_cap", None)
-        if pkl_inputFile != self.inputFile:
-            print(f"Attention: The pklFile contains a different inputFile path than the model currently does.",
-                  f"\nCurrent: {self.inputFile}",
-                  f"\npklFile: {str(pkl_inputFile)}")
-            if pkl_inputFile is not None:
-                print("It will be attempted to load the data of the inputFile from the path found in pklFile.")
-                input_cap = self.input_cap if self.input_cap is not None else pkl_input_cap # pickle values have priority over None values
-                print(f"It will be attempted to load {"all" if input_cap is None else input_cap} particles.")
-                self.reset_data(new_inputFile=pkl_inputFile, new_input_cap=input_cap)
-        elif self.input_cap is None and pkl_input_cap is not None: # pickle values have priority over None values, but only need to do something if pickle has different value.
-            self.reset_data(new_inputFile=None,  # (inputFile is the same in both model and pklFile in this elif branch)
-                            new_input_cap=pkl_input_cap) #  we attempt to load the data new.
+        pkl_data = dataDict.pop("data", None)
+        loaded_data_from_pkl = False
+        if not skip_data:
+            loaded_pkl_input = False
+            if self.inputFile is None and pkl_inputFile is not None:
+                self.inputFile = pkl_inputFile
+                loaded_pkl_input = True
+            if loaded_pkl_input and self.input_cap is None and pkl_input_cap is not None:
+                self.input_cap = pkl_input_cap
+            if pkl_data is not None:
+                    self.data = pkl_data
+                    loaded_data_from_pkl = True
+                    self.reset_filter()
+            elif self.inputFile is not None:
+                self.reset_data(new_inputFile=self.inputFile, new_input_cap=self.input_cap)
+        elif pkl_inputFile is not None and pkl_inputFile != self.inputFile:
+            print(
+                "Attention: Ignoring pklFile data/inputFile because inputFile was provided.\n"
+                f"Current inputFile: {self.inputFile}\n"
+                f"pklFile inputFile: {pkl_inputFile}"
+            )
         print("You can call reset_data(new_inputFile, new_input_cap) anytime.")
 
         # load all remaining attributes from outputFile:
-        input_params = set(self.__dict__.keys())
+        unchanged_params = set(self.__dict__.keys())
         loaded_params = []
-        for k,v in dataDict.items():
-            if getattr(self, k, None) is None: # overwrite if not existing or None
-                self.__dict__[k] = v
-                if k in input_params: input_params.remove(k)
+        for k, v in dataDict.items():
+            if getattr(self, k, None) is None:
+                setattr(self, k, v)
                 loaded_params.append(k)
-        print(f"These attributes were filled without the pklFile: {input_params}")
-        print(f"These attributes were loaded from the pklFile : {str(loaded_params)}")
+                unchanged_params.discard(k)
+        print(f"These model's attributes were not changed: {unchanged_params}")
+        print(f"These attributes were loaded from the pklFile: {loaded_params}")        
         print("Attention: Loaded result attributes are likely 'wrong' if some inputs are different than before!")
         
         # handle the rotation restoring:
         if self.rotation is not None:
-            print("A rotation was found.")
-            if self.data is not None:
+            if self.data is not None and not loaded_data_from_pkl:
                 print("The rotation will be re-applied to the data now.")
-                self.apply_rotation(matrix=self.rotation, replace=True)
-            else:
-                print("No data exists that the rotation can be re-applied to. The rotation will be discarded now. " \
-                "Once a data exists again, you need to reapply the following rotation matrix yourself: "+str(self.rotation))
+                self._rotation_chunked(np.asarray(self.rotation, dtype=float).T)
+            elif self.data is None:
+                print("No data exists that the rotation can be re-applied to. The rotation will be discarded now. "
+                    "Once a data exists again, you need to reapply the following rotation matrix yourself: " + str(self.rotation))
                 self.rotation = None
+        
         return True
 
 
@@ -176,16 +193,17 @@ class BrightifyModel:
         if new_inputFile is None:
             new_inputFile = self.inputFile
         try:
-            self.data = self._read_mcpl_data(inputFile=new_inputFile, input_cap=new_input_cap)
-        except:
-            print("Loading of the data has failed.")
+            new_data = self._read_mcpl_data(inputFile=new_inputFile, input_cap=new_input_cap)
+        except Exception as exc:
+            print(f"Loading of the data has failed: {exc}")
         else:
+            self.data = new_data
             print("Loading of the data was successful.")
             self.inputFile=new_inputFile
             print(f"inputFile set to: {self.inputFile}")
             self.input_cap=new_input_cap
             print(f"input_cap set to: {self.input_cap}")
-            self.reset_rotation()
+            self.reset_rotation(undo=False)
             self.reset_filter()
                   
     @staticmethod
@@ -214,8 +232,10 @@ class BrightifyModel:
             if input_cap is not None:
                 if total_amount >= input_cap:
                     break
+        if not datas:
+            return pd.DataFrame(columns=['Kf', 'x', 'y', 'z', 'Vx', 'Vy', 'Vz', 'e', 'Wt'])
         data = pd.concat(datas, ignore_index=True).iloc[:input_cap]
-        print(f"[Brightify] {len(data)} particles were read from {str(inputFile)}.")
+        print(f"{len(data)} particles were read from {str(inputFile)}.")
         return data
 
     # @staticmethod
@@ -231,12 +251,50 @@ class BrightifyModel:
     #         )
     #     return data  
 
+    @staticmethod
+    def _calculate_rotation(
+        z_vector=[0, 0, 1],
+        x_vector=[1, 0, 0],
+        matrix=None):
+        # reminder: usually, we calculate v'^T = R * v^T where v^T is a column vector.
+        # here, the vectors are all rows of data. So instead to above, we do: v' = v * R^T,
+        # because v' = (v'^T)^T = (R * v^T)^T = (v^T)^T * R^T = v * R^T.
+        # that means instead of R * v^T, we write v * R^T to apply R.
+        # In order to reverse it, we write v' * R since that is (v * R^T)*R = v * 1 = v.
+        if matrix is not None:
+            R = np.asarray(matrix, dtype=float)
+        else:
+            # 1. Define the new Z-axis from the normal vector
+            z_new = np.asarray(z_vector, dtype=float)
+            z_norm = np.linalg.norm(z_new)
+            if z_norm == 0:
+                raise ValueError("z_vector cannot be the zero vector.")
+            z_new = z_new / z_norm
+            # 2. Define the new X-axis using the reference vector
+            ref = np.asarray(x_vector, dtype=float)
+            ref_norm = np.linalg.norm(ref)
+            if ref_norm == 0:
+                raise ValueError("x_vector cannot be the zero vector.")
+            ref = ref / ref_norm
+            # If the magnitude of the cross product is nearly zero, they are parallel
+            if np.linalg.norm(np.cross(z_new, ref)) < 1e-6:
+                raise ValueError("The reference vector cannot be parallel to the normal vector.")
+            # Remove any component of ref that points along z_new (Gram-Schmidt orthogonalization)
+            x_new = ref - np.dot(ref, z_new) * z_new
+            x_new /= np.linalg.norm(x_new)
+            # 3. Complete the right-handed coordinate system by finding the new Y-axis
+            y_new = np.cross(z_new, x_new)
+            # 4. Construct the rotation matrix (where each row is one of the new axes)
+            R = np.vstack([x_new, y_new, z_new])
+            # 5. Apply the TRANSPOSE of the rotation to position and velocity columns
+        return R
+
+
     def apply_rotation(
         self,
         z_vector=[0, 0, 1],
         x_vector=[1, 0, 0],
         matrix=None,
-        replace=False,
     ):  # includes filter reset
         """Reset the filter and rotate the model's coordinate system data.
 
@@ -252,60 +310,42 @@ class BrightifyModel:
             matrix (array-like, optional): A 3x3 rotation matrix to apply 
                 instead of the vector parameters. The caller must ensure it 
                 is a valid rotation matrix. Defaults to None.
-            replace (bool, optional): If True, the rotation saved in the model 
-                will be the direct method input, rather than compounding with 
-                previously applied rotations. Defaults to False.
 
         Note:
             1. This resets any filters previously applied via `apply_filter()`.
             2. Subsequent spatial data filters must be written using the new 
                coordinate system.
 
+        Return:
+            Resulting self.rotation value.
+
         Example:
             Swap X and Z axes by specifying `z_vector = [1, 0, 0]` and 
             `x_vector = [0, 0, 1]`. Note that this flips Y towards -Y to 
             preserve the right-hand rule coordinate orientation.
         """
-        # this relies on self.rotation
-        # reminder: usually, we calculate v'^T = R * v^T where v^T is a column vector.
-        # here, the vectors are all rows of data. So instead to above, we do: v' = v * R^T,
-        # because v' = (v'^T)^T = (R * v^T)^T = (v^T)^T * R^T = v * R^T.
-        # that means instead of R * v^T, we write v * R^T to apply R.
-        # In order to reverse it, we write v' * R since that is (v * R^T)*R = v * 1 = v.
-        if matrix is not None:
-            R = matrix
+        R = self._calculate_rotation(z_vector=z_vector, x_vector=x_vector, matrix=matrix)
+        if self.data is not None:
+            self._rotation_chunked(R.T)
+            self.reset_filter()
+            if self.rotation is None:
+                self.rotation = R
+            else:
+                self.rotation = R @ self.rotation
         else:
-            # 1. Define the new Z-axis from the normal vector
-            z_new = np.array(z_vector, dtype=float)
-            z_new /= np.linalg.norm(z_new)
-            # 2. Define the new X-axis using the reference vector
-            ref = np.array(x_vector, dtype=float)
-            ref /= np.linalg.norm(ref)
-            # If the magnitude of the cross product is nearly zero, they are parallel
-            if np.linalg.norm(np.cross(z_new, ref)) < 1e-6:
-                raise ValueError("The reference vector cannot be parallel to the normal vector.")
-            # Remove any component of ref that points along z_new (Gram-Schmidt orthogonalization)
-            x_new = ref - np.dot(ref, z_new) * z_new
-            x_new /= np.linalg.norm(x_new)
-            # 3. Complete the right-handed coordinate system by finding the new Y-axis
-            y_new = np.cross(z_new, x_new)
-            # 4. Construct the rotation matrix (where each row is one of the new axes)
-            R = np.vstack([x_new, y_new, z_new])
-            # 5. Apply the TRANSPOSE of the rotation to position and velocity columns
-        self._rotation_chunked(R.T)
-        self.reset_filter()
-        print("A coordinate rotation has been applied, and therefore the filter was reset.")
-        # store/update rotation
-        if replace or self.rotation is None:
-            self.rotation = R
-        else:
-            self.rotation = R @ self.rotation
+            print("No data found to rotate.")
+        print(f"Resulting rotation value: {self.rotation}")
+        return self.rotation
 
     def _rotation_chunked(self, M, chunk_size=1_000_000):
         """
         Applies rotation matrix M from the right to position and velocity vectors, 
         sequentially in row chunks to minimize RAM overhead.
         """
+        if self.data is None:
+            print("Didn't find data to rotate.")
+            return False
+        
         # Get column integer positions once for fast indexing
         pos_idx = self.data.columns.get_indexer(pos)
         vel_idx = self.data.columns.get_indexer(vel)
@@ -324,6 +364,8 @@ class BrightifyModel:
             # 2. Rotate velocities for the current chunk
             chunk_vel = self.data.iloc[start:end, vel_idx].to_numpy()
             self.data.iloc[start:end, vel_idx] = (chunk_vel @ M).astype(dtype_vel)
+        print("Rotation was applied.")
+        return True
 
     def reset_rotation(self, undo=True): # includes filter reset
         """
@@ -334,11 +376,16 @@ class BrightifyModel:
             ATTENTION: 1. The filter will be reset. 2. After rotation-undoing, spatial data filters you apply need to be written with the new coordinates in mind!
         """
         if undo and self.rotation is not None:
-            print("Undoing rotation...")
-            self._rotation_chunked(self.rotation)
+            if self.data is None:
+                print("No data found to undo rotation on; clearing rotation.")
+            else:
+                print("Undoing rotation...")
+                if not self._rotation_chunked(self.rotation):
+                    print("Undo rotation skipped; keeping saved rotation.")
+                    return
         self.rotation = None
-        self.reset_filter()
         print("Rotation was reset.")
+        self.reset_filter()
 
     @property
     def data_filter(self):
@@ -383,8 +430,12 @@ class BrightifyModel:
         Method to reset the filter to include all data.
         Resets the filter so that no data is excluded by default.
         """
+        if self.data is None:
+            print("Didn't find data; filter reset to None.")
+            self.filter = None
+            return
         self.filter = self.data.index >= 0
-        print(f"[Brightify] Filter reset. New amount of particles: {self.filter.sum()}")
+        print(f"Filter reset. New amount of particles: {self.filter.sum()}")
     
     def apply_filter(self, particle=None, energy=None, x=None, y=None):
         """
@@ -394,30 +445,38 @@ class BrightifyModel:
         - x: x-position range to filter particles by, in cm
         - y: y-position range to filter particles by, in cm
         """
+        if self.data is None:
+            print("No data found to apply filter to. Reset filter to None.")
+            self.filter = None
+            return
+        if self.filter is None:
+            self.reset_filter()
+        
         # If a particle type is specified, filter by the particle's PDG code
-        if particle:
+        if particle is not None:
+            if particle not in PARTICLE: raise ValueError("Unknown particle.")
             self.particle = particle
             self.filter &= (self.data['Kf'] == PARTICLE[particle])
         
         # If an energy range is specified, filter particles within that range
-        if energy:
+        if energy is not None:
             self.energy = (min(energy), max(energy))
             self.filter &= (self.data['e'] >= self.energy[0])
             self.filter &= (self.data['e'] <= self.energy[1])
             
         # If an x-position range is specified, filter particles within that range
-        if x:
+        if x is not None:
             self.xf = (min(x), max(x))
             self.filter &= (self.data['x'] >= self.xf[0])
             self.filter &= (self.data['x'] <= self.xf[1])
             
         # If a y-position range is specified, filter particles within that range
-        if y:
+        if y is not None:
             self.yf = (min(y), max(y))
             self.filter &= (self.data['y'] >= self.yf[0])
             self.filter &= (self.data['y'] <= self.yf[1])
         
-        print(f"[Brightify] Filter changed. New amount of particles: {self.filter.sum()}")
+        print(f"Filter applied. New amount of particles: {self.filter.sum()}")
             
     def calculate_properties(self, data_filt, shape1D, shape2D, 
                              slice_filter_func, points, forced_direction=None):
